@@ -1,15 +1,15 @@
-import { useState, useEffect } from "react"
-// Import the client we just made
-// @ts-ignore: module has no declaration file
+import { useState, useEffect, useRef } from "react" // 1. Added useRef
+// @ts-ignore: No declaration file for './supabaseClient'
 import { supabase } from "./supabaseClient"
+import Draggable from "react-draggable" // 2. Import the library
 
 function App() {
   const [selectedColor, setSelectedColor] = useState<string>("#EF4444") 
-  
-  // TS CHANGE: We must explicitly tell React this is an array of strings
   const [squares, setSquares] = useState<string[]>([])
-  
   const [menuIsOpen, setMenuIsOpen] = useState<boolean>(true)
+  
+  // 3. Create a reference for the draggable box (Required for React Strict Mode)
+  const nodeRef = useRef(null)
 
   const PRESET_COLORS = [
     "#EF4444", "#F59E0B", "#FCD34D", "#10B981", 
@@ -17,41 +17,28 @@ function App() {
     "#111827", "#6B7280",
   ]
 
-  // 1. RUN ON LOAD: Fetch existing squares from the database
   useEffect(() => {
     getSquares()
   }, [])
 
   async function getSquares() {
-    // Select all rows from the 'squares' table
     const { data } = await supabase.from("squares").select()
-    
     if (data) {
-      // TS note: Supabase returns objects { id: 1, color: "red" }
-      // We map that down to just a simple list of strings ["red"]
-      // We use 'row: any' here to keep it simple, otherwise we'd need a Database Interface
       const cleanList = data.map((row: any) => row.color)
       setSquares(cleanList)
     }
   }
 
   async function handleAddItem() {
-    console.log("Attempting to send color:", selectedColor)
-
-    // 1. Try to insert
-    const { data, error } = await supabase
+    const { error } = await supabase
       .from("squares")
       .insert([{ color: selectedColor }])
-      .select()
 
-    // 2. CHECK FOR ERRORS
-    if (error) {
-      console.error("Supabase Error:", error)
-      alert("DATABASE ERROR: " + error.message + "\n\nCheck the Console for details.")
-    } else {
-      console.log("Success!", data)
+    if (!error) {
       setMenuIsOpen(false)
-      getSquares()
+      getSquares() 
+    } else {
+      alert("Error: " + error.message)
     }
   }
 
@@ -59,7 +46,7 @@ function App() {
     <div className="min-h-screen w-full bg-white">
 
       {/* HEADER */}
-      <div className="fixed top-0 left-0 w-full bg-white border-b border-gray-100 py-3 z-10">
+      <div className="fixed top-0 left-0 w-full bg-white/90 backdrop-blur-sm border-b border-gray-100 py-3 z-10">
         <h1 className="text-[10px] font-medium tracking-[0.25em] text-gray-400 text-center uppercase font-sans">
           Scad RUF has completed <span className="text-black font-bold">{squares.length}</span> assignments
         </h1>
@@ -79,36 +66,54 @@ function App() {
 
       {/* MODAL MENU */}
       {menuIsOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 flex justify-center items-center z-50">
-          <div className="bg-white p-8 rounded-lg shadow-2xl text-center max-w-sm w-full">
+        // 4. IMPORTANT CSS CHANGE:
+        // Removed "flex justify-center items-center".
+        // Why? Because "Flex Center" fights with "Drag Logic". 
+        // We now let the user decide where it goes.
+        // "pointer-events-none" allows you to click the grid SQUARES behind the overlay!
+        <div className="fixed inset-0 z-50 pointer-events-none">
+          
+          {/* 5. The Draggable Wrapper */}
+          <Draggable nodeRef={nodeRef}>
             
-            <h2 className="text-xl text-gray-900 font-bold mb-2">Assignment Complete!</h2>
-            <p className="mb-6 text-gray-500 text-sm">Pick a color to mark your progress.</p>
-
-            <div className="flex flex-col gap-6">
+            {/* Added "pointer-events-auto" so you can actually click the menu itself.
+               Added "cursor-move" so the mouse looks like a hand.
+               Added "mt-20 ml-20" just so it doesn't spawn off-screen initially.
+            */}
+            <div 
+              ref={nodeRef}
+              className="pointer-events-auto cursor-move mt-20 ml-20 bg-white/90 backdrop-blur-md p-5 rounded-xl shadow-2xl border border-white/50 text-center w-[280px]"
+            >
               
-              <div className="flex flex-wrap justify-center gap-3">
-                {PRESET_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    onClick={() => setSelectedColor(color)}
-                    className={`w-10 h-10 rounded-full border-2 transition-transform hover:scale-110 ${
-                      selectedColor === color ? "border-black scale-110" : "border-transparent"
-                    }`}
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
+              <h2 className="text-lg text-gray-900 font-bold mb-1">Assignment Complete!</h2>
+              <p className="mb-4 text-gray-500 text-xs">Pick a color to mark your progress.</p>
+
+              {/* Added "onMouseDown" stopPropagation to buttons so clicking a color doesn't drag the whole box */}
+              <div className="flex flex-col gap-4" onMouseDown={(e) => e.stopPropagation()}>
+                
+                <div className="flex flex-wrap justify-center gap-2">
+                  {PRESET_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      onClick={() => setSelectedColor(color)}
+                      className={`w-8 h-8 rounded-full border-2 transition-transform hover:scale-110 cursor-pointer ${
+                        selectedColor === color ? "border-black scale-110" : "border-transparent"
+                      }`}
+                      style={{ backgroundColor: color }}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  className="bg-black hover:bg-gray-800 text-white font-bold text-xs py-3 rounded-lg transition-all shadow-md cursor-pointer"
+                  onClick={handleAddItem}
+                >
+                  ADD SQUARE
+                </button>
               </div>
 
-              <button
-                className="bg-black hover:bg-gray-800 text-white font-bold py-3 rounded transition-all mt-2"
-                onClick={handleAddItem}
-              >
-                Add Square
-              </button>
             </div>
-
-          </div>
+          </Draggable>
         </div>
       )}
     </div>
